@@ -21,9 +21,7 @@ import Testing
     #expect(r?.isButtonPressed == true)
   }
 
-  @Test func rejectsShortReport() {
-    #expect(SurfaceDialInputReport(bytes: [0x01, 0x00]) == nil)
-  }
+  @Test func rejectsShortReport() { #expect(SurfaceDialInputReport(bytes: [0x01, 0x00]) == nil) }
 }
 
 @Suite struct OutputReportTests {
@@ -53,8 +51,12 @@ import Testing
 
   @Test func configurationRoundTrip() {
     let c = RadialControllerConfiguration(
-      resolution: 3600, repeatCount: 0, autoTrigger: .click, waveformCutoffTime: 5,
-      retriggerPeriod: 0)
+      resolution: 3600,
+      repeatCount: 0,
+      autoTrigger: .click,
+      waveformCutoffTime: 5,
+      retriggerPeriod: 0
+    )
     #expect(c.bytes == [0x01, 0x10, 0x0E, 0x00, 0x03, 0x05, 0x00, 0x00])
     #expect(RadialControllerConfiguration(bytes: c.bytes) == c)
   }

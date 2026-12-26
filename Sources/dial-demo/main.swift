@@ -24,10 +24,13 @@ let controller = RadialController(
     matching: matching,
     seize: args.contains("--seize"),
     emitsRawReports: args.contains("--raw")
-  ))
+  )
+)
 let hapticOnButton = !args.contains("--no-haptic")
 
-func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02X", $0) }.joined(separator: " ") }
+func hex(_ bytes: [UInt8]) -> String {
+  bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+}
 
 func timestamp() -> String {
   let f = DateFormatter()
@@ -66,9 +69,7 @@ if !RadialController.hasInputMonitoringAccess {
   RadialController.requestInputMonitoringAccess()
 }
 
-do {
-  try controller.start()
-} catch {
+do { try controller.start() } catch {
   log("start failed: \(error)")
   exit(1)
 }
@@ -120,8 +121,10 @@ if args.contains("--probe") {
     }
     for await item in controller.deviceEvents() {
       switch item.event {
-      case .connected(let info) where info.vendorID == RadialController.surfaceDialVendorID &&
-        info.productID == RadialController.surfaceDialProductID && info.capabilities.supportsHaptics && targetID == nil:
+      case .connected(let info)
+      where info.vendorID == RadialController.surfaceDialVendorID
+        && info.productID == RadialController.surfaceDialProductID
+        && info.capabilities.supportsHaptics && targetID == nil:
         targetID = item.deviceID
         log("probing \(item.deviceID) \(info.product ?? "?")")
         next(item.deviceID)
@@ -139,8 +142,7 @@ if args.contains("--probe") {
           exit(0)
         }
         next(item.deviceID)
-      default:
-        break
+      default: break
       }
     }
   }
@@ -173,16 +175,13 @@ let eventTask = Task {
       }
       log("\(tag) button UP (held \(held ?? "?"))")
       if hapticOnButton { try? controller.playHaptic(.click, on: item.deviceID) }
-    case .touchChanged(let touching):
-      log("\(tag) touch \(touching)")
+    case .touchChanged(let touching): log("\(tag) touch \(touching)")
     case .rotated(let delta, let degrees):
       let total = (totalDegrees[item.deviceID] ?? 0) + degrees
       totalDegrees[item.deviceID] = total
       log(String(format: "\(tag) rotate delta=%+d (%+.2f°) total=%+.1f°", delta, degrees, total))
-    case .positionChanged(let x, let y):
-      log("\(tag) position x=\(x) y=\(y)")
-    case .rawInput(let id, let bytes):
-      log("\(tag) raw id=\(id) [\(hex(bytes))]")
+    case .positionChanged(let x, let y): log("\(tag) position x=\(x) y=\(y)")
+    case .rawInput(let id, let bytes): log("\(tag) raw id=\(id) [\(hex(bytes))]")
     }
   }
 }
@@ -198,25 +197,34 @@ func run(_ line: String) {
       log("sent click")
     case "buzz", "b":
       try controller.playHaptic(
-        .buzz, repeatCount: UInt8(clamping: int(1, 0)), retriggerPeriod: UInt16(clamping: int(2, 0)))
+        .buzz,
+        repeatCount: UInt8(clamping: int(1, 0)),
+        retriggerPeriod: UInt16(clamping: int(2, 0))
+      )
       log("sent buzz")
     case "wave", "w":
       guard let w = HapticWaveform(rawValue: UInt8(clamping: int(1, 0))) else {
-        log("waveform must be 1-5"); return
+        log("waveform must be 1-5")
+        return
       }
       try controller.playHaptic(
-        w, repeatCount: UInt8(clamping: int(2, 0)), retriggerPeriod: UInt16(clamping: int(3, 0)))
+        w,
+        repeatCount: UInt8(clamping: int(2, 0)),
+        retriggerPeriod: UInt16(clamping: int(3, 0))
+      )
       log("sent waveform \(w)")
     case "config":
       let c = try controller.readConfiguration()
       log(
         "config: resolution=\(c.resolution) repeat=\(c.repeatCount) autoTrigger=\(c.autoTrigger) "
-          + "cutoff=\(c.waveformCutoffTime) retrigger=\(c.retriggerPeriod) [\(hex(c.bytes))]")
+          + "cutoff=\(c.waveformCutoffTime) retrigger=\(c.retriggerPeriod) [\(hex(c.bytes))]"
+      )
     case "info":
       let i = try controller.readHapticInfo()
       log(
         String(format: "info: assocControl=0x%08X", i.autoTriggerAssociatedControl)
-          + " durations=\(i.durations) waveforms=\(i.waveformBytes)")
+          + " durations=\(i.durations) waveforms=\(i.waveformBytes)"
+      )
     case "res":
       var c = try controller.readConfiguration()
       c.resolution = UInt16(clamping: min(int(1, 3600), 3600))
@@ -238,20 +246,17 @@ func run(_ line: String) {
             "  [\(info.id)] \(info.product ?? "?") (\(vidPid)) "
               + "pressed=\(controller.isButtonPressed(on: info.id).map(String.init) ?? "-") "
               + "res=\(controller.currentResolution(on: info.id).map(String.init) ?? "-") "
-              + "caps=[\(describeCapabilities(info.capabilities))]")
+              + "caps=[\(describeCapabilities(info.capabilities))]"
+          )
         }
       }
-    case "help", "?":
-      print(help)
+    case "help", "?": print(help)
     case "quit", "q", "exit":
       controller.stop()
       exit(0)
-    default:
-      log("unknown command: \(cmd) (try `help`)")
+    default: log("unknown command: \(cmd) (try `help`)")
     }
-  } catch {
-    log("error: \(error)")
-  }
+  } catch { log("error: \(error)") }
 }
 
 Task {
@@ -259,9 +264,7 @@ Task {
     for try await line in FileHandle.standardInput.bytes.lines {
       run(line.trimmingCharacters(in: .whitespaces))
     }
-  } catch {
-    log("stdin error: \(error)")
-  }
+  } catch { log("stdin error: \(error)") }
 }
 
 signal(SIGINT) { _ in

@@ -20,9 +20,7 @@ import RadialController
 setvbuf(stdout, nil, _IOLBF, 0)
 
 let args = CommandLine.arguments
-extension Array {
-  subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
-}
+extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }
 func intArg(_ name: String) -> Int? {
   args.firstIndex(of: name).flatMap { Int(args[safe: $0 + 1] ?? "") }
 }
@@ -33,7 +31,8 @@ func doubleArg(_ name: String) -> Double? {
 if args.contains("-h") || args.contains("--help") {
   print(
     "usage: gesture-demo [--double-tap] [--hold-ms N] [--select-deg N] "
-      + "[--cancel-deg N] [--alternate-deg N] [--no-alternate] [--surface-dial-only]")
+      + "[--cancel-deg N] [--alternate-deg N] [--no-alternate] [--surface-dial-only]"
+  )
   exit(0)
 }
 
@@ -73,9 +72,7 @@ func mode(for modifiers: ModifierFlags, selected: Int) -> String {
 let matching: RadialControllerMatching =
   args.contains("--surface-dial-only") ? .surfaceDial : .radialController
 let controller = RadialController(options: .init(matching: matching))
-do {
-  try controller.start()
-} catch {
+do { try controller.start() } catch {
   log("start failed: \(error)")
   exit(1)
 }
@@ -95,10 +92,8 @@ Task {
     switch item.gesture {
     case .connected(let info):
       log("\(tag) connected: \(info.product ?? "?") — mode: \(modes[selected])")
-    case .disconnected:
-      log("\(tag) disconnected")
-    case .touchChanged(let touching):
-      log("\(tag) \(touching ? "touch → マイク準備" : "touch off")")
+    case .disconnected: log("\(tag) disconnected")
+    case .touchChanged(let touching): log("\(tag) \(touching ? "touch → マイク準備" : "touch off")")
 
     case .select(let steps):
       let next = ((selected + steps) % modes.count + modes.count) % modes.count
@@ -116,18 +111,18 @@ Task {
       log("\(tag) hold — 録音中…")
     case .pressRotated(_, let totalDegrees):
       log(String(format: "\(tag)   rotated while pressed: total %+.1f°", totalDegrees))
-    case .intentChanged(let intent):
-      log("\(tag)   intent → \(intent)")
+    case .intentChanged(let intent): log("\(tag)   intent → \(intent)")
 
     case .pressEnded(let r):
       let target = mode(for: r.modifiers, selected: selected)
       switch (r.kind, r.intent) {
-      case (.interrupted, _):
-        log("\(tag) 切断 → キャンセル")
+      case (.interrupted, _): log("\(tag) 切断 → キャンセル")
       case (.tap, _):
         handsFree.toggle()
         try? controller.playHaptic(
-          handsFree ? HapticPattern.click : .doubleClick, on: item.deviceID)
+          handsFree ? HapticPattern.click : .doubleClick,
+          on: item.deviceID
+        )
         log("\(tag) tap (\(ms(r.duration))) → ハンズフリー録音 \(handsFree ? "ON" : "OFF")")
       case (.hold, .commit):
         lastSent = target
@@ -136,8 +131,7 @@ Task {
       case (.hold, .alternate):
         lastSent = target
         log("\(tag) release (\(ms(r.duration))) → AI に送信: \(target)")
-      case (.hold, .cancel):
-        log("\(tag) release (\(ms(r.duration))) → キャンセル")
+      case (.hold, .cancel): log("\(tag) release (\(ms(r.duration))) → キャンセル")
       }
 
     case .doubleTap(let mods):

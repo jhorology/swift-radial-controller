@@ -55,9 +55,7 @@ public enum RadialControllerHIDUsage {
 public struct RadialControllerDeviceID: Hashable, Sendable, CustomStringConvertible {
   public let rawValue: UInt64
 
-  public init(rawValue: UInt64) {
-    self.rawValue = rawValue
-  }
+  public init(rawValue: UInt64) { self.rawValue = rawValue }
 
   public var description: String { String(format: "#%llu", rawValue) }
 }
@@ -96,17 +94,14 @@ public struct RadialControllerCapabilities: Equatable, Sendable {
   /// Resolves a ``HapticWaveform`` to the device's ordinal, falling back to the raw value.
   public func ordinal(for waveform: HapticWaveform) -> UInt8 {
     switch waveform {
-    case .none:
-      return 1
-    case .stop:
-      return 2
+    case .none: return 1
+    case .stop: return 2
     case .click:
       return hapticWaveformOrdinals[RadialControllerHIDUsage.waveformClick] ?? waveform.rawValue
     case .buzz:
       return hapticWaveformOrdinals[RadialControllerHIDUsage.waveformBuzzContinuous]
         ?? waveform.rawValue
-    case .buzzAlt:
-      return waveform.rawValue
+    case .buzzAlt: return waveform.rawValue
     }
   }
 }
@@ -177,9 +172,7 @@ public struct DialRotationScale: Equatable, Sendable {
   /// Converts a raw relative `delta` into degrees, using `resolution` (units per 360°) when
   /// the descriptor does not declare angular physical units.
   public func degrees(for delta: Int, resolution: UInt16) -> Double {
-    if let perUnit = fixedDegreesPerUnit {
-      return Double(delta) * perUnit
-    }
+    if let perUnit = fixedDegreesPerUnit { return Double(delta) * perUnit }
     return Double(delta) * 360.0 / Double(max(resolution, 1))
   }
 }

@@ -10,21 +10,9 @@ let package = Package(
     .executable(name: "gesture-demo", targets: ["gesture-demo"]),
   ],
   targets: [
-    .target(
-      name: "RadialController",
-      linkerSettings: [.linkedFramework("IOKit")]
-    ),
-    .executableTarget(
-      name: "dial-demo",
-      dependencies: ["RadialController"]
-    ),
-    .executableTarget(
-      name: "gesture-demo",
-      dependencies: ["RadialController"]
-    ),
-    .testTarget(
-      name: "RadialControllerTests",
-      dependencies: ["RadialController"]
-    ),
+    .target(name: "RadialController", linkerSettings: [.linkedFramework("IOKit")]),
+    .executableTarget(name: "dial-demo", dependencies: ["RadialController"]),
+    .executableTarget(name: "gesture-demo", dependencies: ["RadialController"]),
+    .testTarget(name: "RadialControllerTests", dependencies: ["RadialController"]),
   ]
 )
