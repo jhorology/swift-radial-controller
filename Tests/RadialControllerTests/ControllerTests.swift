@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import os
 
 @testable import RadialController
 
@@ -29,6 +30,24 @@ import Testing
     #expect(reference() == nil)
     #expect(await events.next() == nil)
     #expect(await gestures.next() == nil)
+  }
+
+  @Test(.timeLimit(.minutes(1))) func stopKeepsStreamsOpen() async throws {
+    var controller: RadialController? = makeController()
+    let stream = controller!.deviceEvents()
+    let finished = OSAllocatedUnfairLock(initialState: false)
+    let task = Task {
+      for await _ in stream {}
+      finished.withLock { $0 = true }
+    }
+    try controller!.start()
+    controller!.stop()
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!finished.withLock { $0 })
+    try controller!.start()
+    controller = nil
+    await task.value
+    #expect(finished.withLock { $0 })
   }
 
   @Test func disconnectedDevice() {
@@ -69,6 +88,7 @@ import Testing
         #expect(controller.isButtonPressed(on: lastID) == nil)
       }
       let replay = controller.deviceEvents(bufferingPolicy: .unbounded)
+      #expect(device.capabilities.hapticWaveformOrdinals == [0x1003: 3, 0x1004: 4])
       let config = try controller.readConfiguration(on: device.id)
       if config.resolution > 0 {
         #expect(controller.currentResolution(on: device.id) == config.resolution)

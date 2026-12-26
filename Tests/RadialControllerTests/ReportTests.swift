@@ -21,6 +21,22 @@ import Testing
     #expect(r?.isButtonPressed == true)
   }
 
+  @Test func parsesFullPayloadWithoutReportID() {
+    // Button only: the first payload byte equals the report ID.
+    let r = SurfaceDialInputReport(bytes: [0x01, 0x0A, 0x00, 0, 0, 0, 0, 0x3A])
+    #expect(r == SurfaceDialInputReport(isButtonPressed: true, isTouching: false, dialDelta: 10))
+  }
+
+  @Test func explicitReportIDResolvesTruncatedReports() {
+    let bytes: [UInt8] = [0x01, 0x01, 0x0A, 0x00]
+    #expect(SurfaceDialInputReport(bytes: bytes, hasReportID: true)?.dialDelta == 10)
+    #expect(SurfaceDialInputReport(bytes: bytes, hasReportID: false)?.dialDelta == 0x0A01)
+    #expect(SurfaceDialInputReport(bytes: [0x02, 0x01, 0x0A, 0x00], hasReportID: true) == nil)
+    // Seven bytes including the ID: one byte short of a configuration.
+    let short: [UInt8] = [0x01, 0x24, 0, 0, 3, 0, 0]
+    #expect(RadialControllerConfiguration(bytes: short, hasReportID: true) == nil)
+  }
+
   @Test func rejectsShortReport() { #expect(SurfaceDialInputReport(bytes: [0x01, 0x00]) == nil) }
 }
 
@@ -145,5 +161,43 @@ import Testing
     let defaultCaps = RadialControllerCapabilities(supportsHaptics: true)
     #expect(defaultCaps.ordinal(for: .click) == 3)
     #expect(defaultCaps.ordinal(for: .buzz) == 4)
+    #expect(HapticWaveform.allCases.allSatisfy(defaultCaps.supports))
+  }
+
+  @Test func waveformMissingFromListIsUnsupported() {
+    let buzzOnly = RadialControllerCapabilities(
+      supportsHaptics: true,
+      hapticWaveformOrdinals: [RadialControllerHIDUsage.waveformBuzzContinuous: 3]
+    )
+    #expect(!buzzOnly.supports(.click))
+    #expect(buzzOnly.supports(.buzz))
+    #expect(buzzOnly.supports(.stop))
+    #expect(!RadialControllerCapabilities().supports(.click))
+  }
+
+  // Waveform List section as declared by the Surface Dial, inside the given application usage.
+  private func waveformDescriptor(applicationUsage: UInt8) -> [UInt8] {
+    [
+      0x05, 0x01, 0x09, applicationUsage, 0xA1, 0x01, 0x05, 0x0E, 0x09, 0x01, 0xA1, 0x02, 0x05,
+      0x0E, 0x09, 0x10, 0xA1, 0x02, 0x05, 0x0A, 0x95, 0x01, 0x15, 0x03, 0x25, 0x03, 0x36, 0x03,
+      0x10, 0x46, 0x03, 0x10, 0x09, 0x03, 0xB1, 0x02, 0x15, 0x04, 0x25, 0x04, 0x36, 0x04, 0x10,
+      0x46, 0x04, 0x10, 0x09, 0x04, 0xB1, 0x02, 0x15, 0x05, 0x25, 0x05, 0x36, 0x04, 0x10, 0x46,
+      0x04, 0x10, 0x09, 0x05, 0xB1, 0x02, 0xC0, 0xC0, 0xC0,
+    ]
+  }
+
+  @Test func readsWaveformListFromDescriptor() {
+    func parse(_ bytes: [UInt8]) -> [UInt16: UInt8] {
+      hapticWaveformOrdinals(inDescriptor: bytes, applicationPage: 0x01, applicationUsage: 0x0E)
+    }
+    let dial = waveformDescriptor(applicationUsage: 0x0E)
+    let other = waveformDescriptor(applicationUsage: 0x06)
+    #expect(parse(dial) == [0x1003: 3, 0x1004: 4])
+    #expect(parse(other).isEmpty)
+    #expect(parse(other + dial) == [0x1003: 3, 0x1004: 4])
+    // Malformed descriptors must not trap.
+    for length in 0..<dial.count { _ = parse(Array(dial.prefix(length))) }
+    #expect(parse([0xFE]).isEmpty)
+    #expect(parse([0xFE, 0xFF, 0x00]).isEmpty)
   }
 }

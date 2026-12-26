@@ -328,7 +328,10 @@ public final class RadialController: @unchecked Sendable {
     return try queue.sync(execute: work)
   }
 
-  /// Stops watching and releases all devices.
+  /// Stops watching and releases all devices, emitting `.disconnected` for each.
+  ///
+  /// Event and gesture streams stay open and resume after another ``start()``. They finish when
+  /// this controller is deallocated; to end one earlier, cancel the task that iterates it.
   public func stop() {
     onQueue {
       guard let mgr = manager else { return }
@@ -452,6 +455,7 @@ public final class RadialController: @unchecked Sendable {
   ///   - retriggerPeriod: Interval between repetitions in ms (`0...2000`).
   ///   - intensity: Optional intensity percentage (`0...100`) for devices with an Intensity element.
   ///   - deviceID: Target device, or `nil` to select the first haptic-capable connected device.
+  /// - Throws: ``RadialControllerError/unsupported`` if the Waveform List lacks `waveform`.
   public func playHaptic(
     _ waveform: HapticWaveform,
     repeatCount: UInt8 = 0,
@@ -460,6 +464,9 @@ public final class RadialController: @unchecked Sendable {
     on deviceID: RadialControllerDeviceID? = nil
   ) throws {
     let state = try resolveDevice(deviceID, requiring: \.capabilities.supportsHaptics)
+    guard state.info.capabilities.supports(waveform) else {
+      throw RadialControllerError.unsupported
+    }
     let ordinal = state.info.capabilities.ordinal(for: waveform)
     let clampedPeriod = min(retriggerPeriod, 2000)
 
@@ -536,7 +543,7 @@ public final class RadialController: @unchecked Sendable {
       length: RadialControllerConfiguration.payloadLength + 1,
       on: state.device
     )
-    guard let config = RadialControllerConfiguration(bytes: bytes) else {
+    guard let config = RadialControllerConfiguration(bytes: bytes, hasReportID: true) else {
       throw RadialControllerError.invalidReport(bytes)
     }
     if config.resolution > 0 { lock.withLock { devices[state.id]?.resolution = config.resolution } }
@@ -573,7 +580,7 @@ public final class RadialController: @unchecked Sendable {
       length: HapticInfoReport.payloadLength + 1,
       on: state.device
     )
-    guard let info = HapticInfoReport(bytes: bytes) else {
+    guard let info = HapticInfoReport(bytes: bytes, hasReportID: true) else {
       throw RadialControllerError.invalidReport(bytes)
     }
     return info
@@ -698,7 +705,8 @@ public final class RadialController: @unchecked Sendable {
         id: SurfaceDialReportID.main,
         length: RadialControllerConfiguration.payloadLength + 1,
         on: newDevice
-      ), let config = RadialControllerConfiguration(bytes: bytes), config.resolution > 0
+      ), let config = RadialControllerConfiguration(bytes: bytes, hasReportID: true),
+      config.resolution > 0
     {
       resolution = config.resolution
     } else if let element = elements.resolution {
@@ -806,7 +814,8 @@ public final class RadialController: @unchecked Sendable {
   private func rawInputReport(device: IOHIDDevice?, id reportID: UInt8, bytes: [UInt8]) {
     let deviceID: RadialControllerDeviceID? = lock.withLock {
       if let device { return devices.first(where: { CFEqual($0.value.device, device) })?.key }
-      return deviceOrder.first
+      // Without a sender the source is only known when a single device is connected.
+      return deviceOrder.count == 1 ? deviceOrder.first : nil
     }
     guard let deviceID else { return }
     emit(
@@ -823,7 +832,6 @@ public final class RadialController: @unchecked Sendable {
   ) -> (DeviceElements, DialRotationScale, RadialControllerCapabilities) {
     var elems = DeviceElements()
     var dialScale = DialRotationScale()
-    var waveformOrdinals: [UInt16: UInt8] = [:]
 
     let rawList = IOHIDDeviceCopyMatchingElements(device, nil, 0) as? [IOHIDElement] ?? []
     func application(of element: IOHIDElement) -> IOHIDElement? {
@@ -913,22 +921,22 @@ public final class RadialController: @unchecked Sendable {
           if elems.featureRetriggerPeriod == nil { elems.featureRetriggerPeriod = element }
         case (RadialControllerHIDUsage.pageHaptics, RadialControllerHIDUsage.waveformCutoffTime):
           if elems.featureCutoffTime == nil { elems.featureCutoffTime = element }
-        case (RadialControllerHIDUsage.pageOrdinal, _):
-          if let parent = IOHIDElementGetParent(element),
-            IOHIDElementGetUsagePage(parent) == RadialControllerHIDUsage.pageHaptics,
-            IOHIDElementGetUsage(parent) == RadialControllerHIDUsage.waveformList
-          {
-            let phys = IOHIDElementGetPhysicalMin(element)
-            if phys >= 0x1001 && phys <= Int(UInt16.max), usage <= UInt32(UInt8.max) {
-              let key = UInt16(phys)
-              if waveformOrdinals[key] == nil { waveformOrdinals[key] = UInt8(usage) }
-            }
-          }
         default: break
         }
       }
     }
 
+    var waveformOrdinals: [UInt16: UInt8] = [:]
+    if let target,
+      let descriptor = IOHIDDeviceGetProperty(device, kIOHIDReportDescriptorKey as CFString)
+        as? Data
+    {
+      waveformOrdinals = hapticWaveformOrdinals(
+        inDescriptor: Array(descriptor),
+        applicationPage: IOHIDElementGetUsagePage(target),
+        applicationUsage: IOHIDElementGetUsage(target)
+      )
+    }
     let configurationSupported = identity.usesSurfaceDialReport(
       elems.resolution.map(IOHIDElementGetReportID)
     )

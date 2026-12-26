@@ -54,7 +54,7 @@ let help = """
   commands:
     click | c            play click haptic
     buzz  | b [n] [ms]   play buzz (repeat n, period ms)
-    wave <1-7> [n] [ms]  play waveform ordinal
+    wave <1-5> [n] [ms]  play waveform ordinal
     config               read Feature Report 1 (resolution & auto-haptic)
     info                 read Feature Report 2 (haptic info)
     res <0-3600>         set dial resolution (keeps other settings)

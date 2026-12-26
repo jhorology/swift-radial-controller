@@ -91,7 +91,24 @@ public struct RadialControllerCapabilities: Equatable, Sendable {
     self.hapticWaveformOrdinals = hapticWaveformOrdinals
   }
 
+  /// Whether the device can play `waveform`. When the Waveform List is unknown (empty
+  /// ``hapticWaveformOrdinals``), the conventional ordinals are assumed to be available.
+  /// ``HapticWaveform/buzzAlt`` is a raw ordinal and is not checked.
+  public func supports(_ waveform: HapticWaveform) -> Bool {
+    guard supportsHaptics else { return false }
+    switch waveform {
+    case .none, .stop, .buzzAlt: return true
+    case .click:
+      return hapticWaveformOrdinals.isEmpty
+        || hapticWaveformOrdinals[RadialControllerHIDUsage.waveformClick] != nil
+    case .buzz:
+      return hapticWaveformOrdinals.isEmpty
+        || hapticWaveformOrdinals[RadialControllerHIDUsage.waveformBuzzContinuous] != nil
+    }
+  }
+
   /// Resolves a ``HapticWaveform`` to the device's ordinal, falling back to the raw value.
+  /// The fallback is only meaningful when ``supports(_:)`` is true.
   public func ordinal(for waveform: HapticWaveform) -> UInt8 {
     switch waveform {
     case .none: return 1
@@ -104,6 +121,81 @@ public struct RadialControllerCapabilities: Equatable, Sendable {
     case .buzzAlt: return waveform.rawValue
     }
   }
+}
+
+// MARK: - Waveform List
+
+/// Reads the Waveform List (`0x0E/0x10`) from a raw HID report descriptor, as waveform to ordinal.
+///
+/// Devices declare each waveform as a Physical Minimum equal to the Physical Maximum. IOKit replaces
+/// such a range with the logical one, so `IOHIDElementGetPhysicalMin` cannot be used here.
+/// Only the first application collection matching `applicationPage` / `applicationUsage` is read.
+func hapticWaveformOrdinals(
+  inDescriptor descriptor: [UInt8],
+  applicationPage: UInt32,
+  applicationUsage: UInt32
+) -> [UInt16: UInt8] {
+  struct Globals {
+    var page: UInt32 = 0
+    var physicalMin: UInt32 = 0
+    var physicalMax: UInt32 = 0
+  }
+  func extended(_ page: UInt32, _ usage: UInt32) -> UInt32 { page << 16 | usage }
+
+  let application = extended(applicationPage, applicationUsage)
+  let waveformList = extended(
+    RadialControllerHIDUsage.pageHaptics,
+    RadialControllerHIDUsage.waveformList
+  )
+  var result: [UInt16: UInt8] = [:]
+  var globals = Globals()
+  var globalStack: [Globals] = []
+  var usages: [UInt32] = []
+  var collections: [UInt32] = []
+  var index = 0
+
+  while index < descriptor.count {
+    let prefix = descriptor[index]
+    index += 1
+    if prefix == 0xFE {  // Long item: data size, tag, data.
+      guard index < descriptor.count else { break }
+      index += 2 + Int(descriptor[index])
+      continue
+    }
+    let size = [0, 1, 2, 4][Int(prefix & 0x03)]
+    guard index + size <= descriptor.count else { break }
+    let data = (0..<size).reduce(UInt32(0)) { $0 | UInt32(descriptor[index + $1]) << (8 * $1) }
+    index += size
+
+    switch prefix & 0xFC {
+    case 0x04: globals.page = data
+    case 0x34: globals.physicalMin = data
+    case 0x44: globals.physicalMax = data
+    case 0xA4: globalStack.append(globals)
+    case 0xB4: if let saved = globalStack.popLast() { globals = saved }
+    case 0x08: usages.append(size == 4 ? data : extended(globals.page, data))
+    case 0xA0:  // Collection
+      collections.append(usages.first ?? 0)
+      usages.removeAll()
+    case 0xC0:  // End Collection
+      if collections.count == 1, collections.first == application { return result }
+      _ = collections.popLast()
+      usages.removeAll()
+    case 0xB0:  // Feature
+      if collections.first == application, collections.last == waveformList, usages.count == 1,
+        let usage = usages.first, usage >> 16 == RadialControllerHIDUsage.pageOrdinal,
+        let ordinal = UInt8(exactly: usage & 0xFFFF), globals.physicalMin == globals.physicalMax,
+        globals.physicalMin >= UInt32(RadialControllerHIDUsage.waveformNone),
+        let waveform = UInt16(exactly: globals.physicalMin), result[waveform] == nil
+      {
+        result[waveform] = ordinal
+      }
+      usages.removeAll()
+    case 0x80, 0x90: usages.removeAll()  // Input, Output
+    default: break
+    }
+  }
+  return result
 }
 
 // MARK: - Rotation angle scaling

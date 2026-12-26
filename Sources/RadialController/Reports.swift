@@ -23,7 +23,8 @@ public enum SurfaceDialReportID {
 /// byte 7 : constant (width, 58)
 /// ```
 public struct SurfaceDialInputReport: Equatable, Sendable {
-  public static let payloadLength = 7
+  /// Full payload length, including the trailing constant byte.
+  public static let payloadLength = 8
 
   public var isButtonPressed: Bool
   public var isTouching: Bool
@@ -41,10 +42,19 @@ public struct SurfaceDialInputReport: Equatable, Sendable {
     self.y = y
   }
 
-  /// Parses a report. Accepts the payload with or without the leading report ID byte.
-  public init?(bytes: some Collection<UInt8>) {
-    var b = Array(bytes)
-    if b.count > Self.payloadLength, b.first == SurfaceDialReportID.main { b.removeFirst() }
+  /// Parses a report.
+  ///
+  /// - Parameter hasReportID: whether `bytes` starts with the report ID. With `nil`, the ID is
+  ///   assumed only when `bytes` is longer than ``payloadLength``; pass a value for truncated reports.
+  public init?(bytes: some Collection<UInt8>, hasReportID: Bool? = nil) {
+    guard
+      let b = reportPayload(
+        bytes,
+        id: SurfaceDialReportID.main,
+        length: Self.payloadLength,
+        hasReportID: hasReportID
+      )
+    else { return nil }
     // The trailing constant byte is optional; the first 3 bytes are what matters.
     guard b.count >= 3 else { return nil }
     isButtonPressed = b[0] & 0x01 != 0
@@ -161,10 +171,16 @@ public struct RadialControllerConfiguration: Equatable, Sendable {
 
   public var autoTriggerWaveform: HapticWaveform? { HapticWaveform(rawValue: autoTrigger) }
 
-  public init?(bytes: some Collection<UInt8>) {
-    var b = Array(bytes)
-    if b.count > Self.payloadLength, b.first == SurfaceDialReportID.main { b.removeFirst() }
-    guard b.count >= Self.payloadLength else { return nil }
+  /// Parses a report. See ``SurfaceDialInputReport/init(bytes:hasReportID:)`` for `hasReportID`.
+  public init?(bytes: some Collection<UInt8>, hasReportID: Bool? = nil) {
+    guard
+      let b = reportPayload(
+        bytes,
+        id: SurfaceDialReportID.main,
+        length: Self.payloadLength,
+        hasReportID: hasReportID
+      ), b.count >= Self.payloadLength
+    else { return nil }
     resolution = UInt16(littleEndianBytes: b[0], b[1])
     repeatCount = b[2]
     autoTrigger = b[3]
@@ -200,10 +216,16 @@ public struct HapticInfoReport: Equatable, Sendable {
   public var durations: [UInt8]
   public var waveformBytes: [UInt8]
 
-  public init?(bytes: some Collection<UInt8>) {
-    var b = Array(bytes)
-    if b.count > Self.payloadLength, b.first == SurfaceDialReportID.hapticInfo { b.removeFirst() }
-    guard b.count >= 7 else { return nil }
+  /// Parses a report. See ``SurfaceDialInputReport/init(bytes:hasReportID:)`` for `hasReportID`.
+  public init?(bytes: some Collection<UInt8>, hasReportID: Bool? = nil) {
+    guard
+      let b = reportPayload(
+        bytes,
+        id: SurfaceDialReportID.hapticInfo,
+        length: Self.payloadLength,
+        hasReportID: hasReportID
+      ), b.count >= 7
+    else { return nil }
     autoTriggerAssociatedControl =
       UInt32(b[0]) | UInt32(b[1]) << 8 | UInt32(b[2]) << 16 | UInt32(b[3]) << 24
     durations = Array(b[4..<7])
@@ -212,6 +234,19 @@ public struct HapticInfoReport: Equatable, Sendable {
 }
 
 // MARK: - Helpers
+
+/// Strips the leading report ID. Returns nil if an ID is required but does not match.
+private func reportPayload(
+  _ bytes: some Collection<UInt8>,
+  id: UInt8,
+  length: Int,
+  hasReportID: Bool?
+) -> [UInt8]? {
+  let matches = bytes.first == id
+  if hasReportID == true, !matches { return nil }
+  let strip = hasReportID ?? (matches && bytes.count > length)
+  return Array(bytes.dropFirst(strip ? 1 : 0))
+}
 
 extension Int16 {
   init(littleEndianBytes lo: UInt8, _ hi: UInt8) {

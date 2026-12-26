@@ -50,6 +50,8 @@ Use `deviceEvents()` / `deviceGestures()` to distinguish multiple simultaneously
 
 Both `currentResolution(on:)` and `isButtonPressed(on:)` return `nil` for a disconnected ID. Decoded events use the first matching Radial Controller application collection on each HID device. With `emitsRawReports` enabled, raw reports can also contain input from other collections sharing that interface.
 
+`stop()` emits `.disconnected` for each device but keeps streams open, so they resume after another `start()`. Streams finish when the controller is deallocated; cancel the iterating task to end one earlier.
+
 ### Gestures
 
 ```swift
@@ -87,7 +89,7 @@ All rotation thresholds are expressed in physical degrees (`selectDegrees`, `can
 
 ### Haptics & configuration (optional capabilities)
 
-The following example requires a Surface Dial. Check `supportsResolutionConfiguration` before reading or writing Feature Report 1. Other devices can provide a Resolution Multiplier for angle conversion. Fixed-layout configuration, `sendHaptic` and `readHapticInfo` are restricted to Surface Dial. Use `playHaptic` for generic haptic devices.
+The following example requires a Surface Dial. Check `supportsResolutionConfiguration` before reading or writing Feature Report 1. Other devices can provide a Resolution Multiplier for angle conversion. Fixed-layout configuration, `sendHaptic` and `readHapticInfo` are restricted to Surface Dial. Use `playHaptic` for generic haptic devices; it throws `unsupported` when the device's Waveform List lacks the requested waveform (check with `capabilities.supports(_:)`).
 
 ```swift
 var config = try controller.readConfiguration()   // default: resolution 36, autoTrigger 1 (none)
